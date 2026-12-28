@@ -4,7 +4,10 @@ Lê as configurações da seguinte ordem de prioridade:
   1. Argumentos de linha de comando (--project, --account, --region)
   2. Arquivo local '.env' (ignorado pelo git, veja '.env.example')
   3. Variáveis de ambiente (GCP_PROJECT, GCP_ACCOUNT, GCP_REGION)
-  4. Configuração ativa no seu gcloud CLI local
+  4. Configuração ativa no seu gcloud CLI local (só para a conta)
+
+O projeto precisa ser informado em 1, 2 ou 3: o projeto ativo no gcloud pode ser
+de outro sistema, e o deploy criaria o serviço no lugar errado.
 
 Pode ser chamado com qualquer Python: se existir '.venv', o script se
 reexecuta com o Python do ambiente virtual antes de rodar os testes.
@@ -261,11 +264,10 @@ def main() -> None:
     garantir_venv()
     env_local = carregar_env_local()
 
-    # Resolução de valores padrão na hierarquia (.env > env vars > gcloud config ativo)
+    # Resolução de valores padrão na hierarquia (.env > env vars > gcloud ativo, só na conta)
     default_project = (
         env_local.get("GCP_PROJECT")
         or os.environ.get("GCP_PROJECT")
-        or obter_gcloud_config("project")
     )
     default_account = (
         env_local.get("GCP_ACCOUNT")
@@ -284,7 +286,7 @@ def main() -> None:
     parser.add_argument(
         "--project",
         default=default_project,
-        help="ID do projeto no GCP (padrão: lido do .env, env var ou gcloud config)",
+        help="ID do projeto no GCP (padrão: lido do .env ou env var)",
     )
     parser.add_argument(
         "--account",
