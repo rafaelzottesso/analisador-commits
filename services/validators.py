@@ -14,6 +14,7 @@ from models.commit import GitHubRepo
 from services.errors import (
     AnalyzerError,
     CloneError,
+    GitHubRateLimitError,
     InvalidDateError,
     InvalidUrlError,
     NotGitHubError,
@@ -25,8 +26,11 @@ _GITHUB_REPO_RE = re.compile(
     r"^https://github\.com/"
     r"(?P<owner>[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})/"
     r"(?P<repo>[A-Za-z0-9._-]+?)"
-    r"(?:\.git)?/?$"
+    r"(?:\.git)?/?(?:/(?:tree|blob)/.*)?$"
 )
+# Atalho "usuario/repositorio": o dono não tem ponto, então "gitlab.com/x" não casa.
+_ATALHO_RE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+/?$")
+_HOST_SEM_ESQUEMA_RE = re.compile(r"^(?:www\.)?github\.com/", re.IGNORECASE)
 
 _MSG_NAO_GITHUB = "Por enquanto, só repositórios do GitHub são suportados."
 _MSG_URL_INVALIDA = (
@@ -40,6 +44,7 @@ def parse_github_url(url: str) -> GitHubRepo:
     if not texto:
         raise InvalidUrlError(_MSG_URL_INVALIDA)
 
+    texto = _completar_url(texto)
     parsed = urlparse(texto)
     if parsed.scheme != "https" or parsed.hostname is None:
         if "github.com" not in texto.lower():
@@ -69,6 +74,17 @@ def parse_github_url(url: str) -> GitHubRepo:
     )
 
 
+def _completar_url(texto: str) -> str:
+    """Aceita as formas que as pessoas colam e devolve https://github.com/..."""
+    if _ATALHO_RE.match(texto):
+        return f"https://github.com/{texto}"
+    sem_esquema = re.sub(r"^https?://", "", texto, flags=re.IGNORECASE)
+    if _HOST_SEM_ESQUEMA_RE.match(sem_esquema):
+        caminho = re.split(r"[?#]", sem_esquema.split("/", 1)[1])[0]
+        return f"https://github.com/{caminho}"
+    return texto
+
+
 def check_repo_size(repo: GitHubRepo) -> int:
     """Consulta a API pública e recusa repositórios acima do limite (MB).
 
@@ -87,6 +103,12 @@ def check_repo_size(repo: GitHubRepo) -> int:
         with urlopen(request, timeout=config.GITHUB_API_TIMEOUT_SECONDS) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
+        restante = exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
+        if exc.code == 429 or (exc.code == 403 and restante == "0"):
+            raise GitHubRateLimitError(
+                "O GitHub limitou temporariamente as consultas deste servidor. "
+                "Aguarde alguns minutos e tente de novo; a URL não precisa mudar."
+            ) from exc
         if exc.code in {401, 403, 404}:
             raise CloneError(
                 "Não foi possível acessar este repositório. "

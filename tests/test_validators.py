@@ -4,7 +4,7 @@ from urllib.error import HTTPError
 import pytest
 
 import config
-from services.errors import CloneError, InvalidUrlError, NotGitHubError, RepoTooLargeError
+from services.errors import CloneError, GitHubRateLimitError, InvalidUrlError, NotGitHubError, RepoTooLargeError
 from services.validators import check_repo_size, parse_github_url
 
 
@@ -49,9 +49,28 @@ class TestParseGithubUrl:
         with pytest.raises(InvalidUrlError):
             parse_github_url("")
 
-    def test_http_simples(self) -> None:
-        with pytest.raises(InvalidUrlError):
-            parse_github_url("http://github.com/owner/repo")
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://github.com/owner/repo",
+            "github.com/owner/repo",
+            "www.github.com/owner/repo/",
+            "https://www.github.com/owner/repo",
+            "https://GitHub.com/owner/repo.git",
+            "https://github.com/owner/repo/tree/main/src",
+            "https://github.com/owner/repo?tab=readme-ov-file#sobre",
+            "owner/repo",
+        ],
+    )
+    def test_formas_equivalentes(self, url: str) -> None:
+        assert parse_github_url(url).canonical_url == "https://github.com/owner/repo.git"
+
+    @pytest.mark.parametrize(
+        "url", ["gitlab.com/owner", "github.com.evil.com/a/b", "user:pw@github.com/a/b", "--upload-pack=x/y", "a/.."]
+    )
+    def test_formas_recusadas(self, url: str) -> None:
+        with pytest.raises((InvalidUrlError, NotGitHubError)):
+            parse_github_url(url)
 
 
 class TestCheckRepoSize:
@@ -87,6 +106,13 @@ class TestCheckRepoSize:
         )
         with patch("services.validators.urlopen", side_effect=error):
             with pytest.raises(CloneError, match="Não foi possível acessar"):
+                check_repo_size(repo)
+
+    def test_limite_de_consultas_do_github(self) -> None:
+        repo = parse_github_url("https://github.com/owner/repo")
+        error = HTTPError("https://api.github.com", 403, "rate limit", {"X-RateLimit-Remaining": "0"}, None)
+        with patch("services.validators.urlopen", side_effect=error):
+            with pytest.raises(GitHubRateLimitError, match="Aguarde"):
                 check_repo_size(repo)
 
     def test_timeout_na_leitura_da_resposta(self) -> None:

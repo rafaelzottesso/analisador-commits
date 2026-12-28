@@ -19,6 +19,10 @@ class RepoTooLargeError(AnalyzerError):
     pass
 
 
+class GitHubRateLimitError(AnalyzerError):
+    pass
+
+
 class CloneError(AnalyzerError):
     pass
 
