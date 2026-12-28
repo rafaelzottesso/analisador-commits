@@ -40,7 +40,7 @@ DEFAULT_REGION = "us-east1"  # Suporta Cloud Run Domain Mapping com menor latên
 DEFAULT_RESOURCES = {
     "memory": "1Gi",
     "cpu": "1",
-    "concurrency": "30",
+    "concurrency": "8",
     "min_instances": "0",
     "max_instances": "5",
     "timeout": "120s",
