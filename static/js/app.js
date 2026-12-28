@@ -1,107 +1,143 @@
 (function () {
   "use strict";
 
-  // Carregado com defer depois do bundle do Bootstrap: `bootstrap` já existe aqui,
-  // ao contrário dos scripts de página, que rodam antes dos scripts deferidos.
+  const porId = (id) => document.getElementById(id);
 
-  function initBotaoTopo() {
-    const btnTopo = document.getElementById("btn-voltar-topo");
-    if (!btnTopo) return;
-
-    const alternarVisibilidade = () => {
-      btnTopo.classList.toggle("visivel", window.scrollY > 300);
+  function initFormulario() {
+    const form = porId("form-analise");
+    if (!form) return;
+    const botao = porId("botao-analisar");
+    const estado = porId("estado-carga");
+    const ocupado = (sim) => {
+      estado.hidden = !sim;
+      botao.disabled = sim;
     };
-    window.addEventListener("scroll", alternarVisibilidade, { passive: true });
-    alternarVisibilidade();
-
-    btnTopo.addEventListener("click", () => {
-      const prefereReducao = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.scrollTo({ top: 0, behavior: prefereReducao ? "auto" : "smooth" });
+    form.addEventListener("submit", () => {
+      // Datas vazias não precisam aparecer no endereço do relatório.
+      form.querySelectorAll('input[type="date"]').forEach((campo) => {
+        campo.disabled = !campo.value;
+      });
+      ocupado(true);
+    });
+    // "Voltar" pode restaurar a página do cache, ainda no estado de carregamento.
+    window.addEventListener("pageshow", () => {
+      ocupado(false);
+      form.querySelectorAll('input[type="date"]').forEach((campo) => {
+        campo.disabled = false;
+      });
     });
   }
 
-  function initTooltips() {
-    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((el) => {
-      bootstrap.Tooltip.getOrCreateInstance(el);
-    });
-  }
-
-  // Expõe a altura real do header (muda com quebra de linha/zoom) para o
-  // scroll-margin-top das seções, assim âncoras não caem embaixo da barra fixa.
-  function initAlturaHeader() {
-    const header = document.querySelector(".app-header");
-    if (!header) return;
-    const atualizar = () => {
-      document.documentElement.style.setProperty("--altura-header", `${header.offsetHeight}px`);
-    };
-    atualizar();
-    new ResizeObserver(atualizar).observe(header);
-  }
-
-  function initNavSecoes() {
-    const nav = document.getElementById("nav-secoes");
+  function initNavegacao() {
+    const nav = porId("nav-secoes");
     if (!nav) return;
-
-    const links = Array.from(nav.querySelectorAll(".nav-link"));
-    const secoes = links.map((link) => document.querySelector(link.getAttribute("href")));
-    const header = document.querySelector(".app-header");
-    let ativoAtual = null;
-
-    const marcarAtivo = (ativo) => {
-      if (ativo === ativoAtual) return;
-      ativoAtual = ativo;
-      links.forEach((link) => {
-        link.classList.toggle("active", link === ativo);
-        if (link === ativo) {
-          link.setAttribute("aria-current", "location");
-        } else {
-          link.removeAttribute("aria-current");
-        }
-      });
-      // Em telas estreitas a lista rola na horizontal: mantém o item ativo à vista.
-      // Sem "smooth": no Chromium, um scroll suave aqui cancela o scroll suave
-      // da página disparado pelo clique na âncora, e ela para antes da seção.
-      const esquerda = ativo.offsetLeft - nav.clientWidth / 2 + ativo.offsetWidth / 2;
-      nav.scrollLeft = Math.max(0, esquerda);
-    };
-
-    // Ativa a última seção cujo topo já passou logo abaixo do header. No fim da
-    // página vale a última seção, que é curta e nunca chega ao topo da tela.
+    const pares = [...nav.querySelectorAll("a")].map((link) => [
+      link,
+      document.querySelector(link.getAttribute("href")),
+    ]);
+    let atual = null;
     const atualizar = () => {
-      const noFim =
-        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-      if (noFim) {
-        marcarAtivo(links[links.length - 1]);
-        return;
-      }
-      const linhaDeCorte = header.offsetHeight + 24;
-      let indice = 0;
-      secoes.forEach((secao, i) => {
-        if (secao && secao.getBoundingClientRect().top <= linhaDeCorte) indice = i;
-      });
-      marcarAtivo(links[indice]);
+      const noFim = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+      const visiveis = pares.filter(([, secao]) => secao.getBoundingClientRect().top <= 140);
+      const [link] = noFim ? pares.at(-1) : visiveis.at(-1) || pares[0];
+      if (link === atual) return;
+      atual?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "location");
+      atual = link;
+      nav.scrollLeft = link.offsetLeft - nav.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2;
     };
-
-    let agendado = false;
-    window.addEventListener(
-      "scroll",
-      () => {
-        if (agendado) return;
-        agendado = true;
-        requestAnimationFrame(() => {
-          agendado = false;
-          atualizar();
-        });
-      },
-      { passive: true }
-    );
+    window.addEventListener("scroll", () => requestAnimationFrame(atualizar), { passive: true });
     atualizar();
   }
 
-  window.addEventListener("DOMContentLoaded", () => {
-    initBotaoTopo();
-    initTooltips();
-    initAlturaHeader();
-    initNavSecoes();
-  });
+  function initBusca() {
+    const campo = porId("busca-autor");
+    if (!campo) return;
+    const linhas = [...porId("tabela-autores-corpo").rows];
+    const normalizar = (texto) =>
+      texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+    const textos = linhas.map((linha) => normalizar(linha.cells[0].textContent));
+    campo.addEventListener("input", () => {
+      const termo = normalizar(campo.value.trim());
+      let visiveis = 0;
+      linhas.forEach((linha, i) => {
+        linha.hidden = !textos[i].includes(termo);
+        if (!linha.hidden) visiveis += 1;
+      });
+      porId("resultado-busca").textContent = `${visiveis} de ${linhas.length} autores`;
+    });
+  }
+
+  const COLUNAS = {
+    relatorio: [
+      ["Autor", "name"], ["E-mails", (a) => a.emails.join(", ")], ["Commits", "commit_count"],
+      ["Participação (%)", "commit_pct"], ["Linhas adicionadas", "insertions"],
+      ["Linhas removidas", "deletions"], ["Primeiro commit", (a) => a.first_commit_at.slice(0, 10)],
+      ["Último commit", (a) => a.last_commit_at.slice(0, 10)],
+      ["Coautor em", "coauthored_commit_count"],
+      ["Participação baixa", (a) => (a.low_participation ? "sim" : "não")],
+    ],
+    comparativo: [
+      ["Autor", "name"], ["E-mail", "email"], ["Commits F1", "commits_p1"], ["Commits F2", "commits_p2"],
+      ["Variação", "commit_delta"], ["Linhas adicionadas F1", "insertions_p1"],
+      ["Linhas removidas F1", "deletions_p1"], ["Linhas adicionadas F2", "insertions_p2"],
+      ["Linhas removidas F2", "deletions_p2"], ["Coautor F1", "coauthored_p1"],
+      ["Coautor F2", "coauthored_p2"], ["Evolução", "status_label"],
+    ],
+  };
+
+  function celulaCsv(valor) {
+    if (typeof valor === "number") return String(valor).replace(".", ",");
+    // Nome de autor é texto de terceiros: o apóstrofo impede que a planilha o
+    // execute como fórmula.
+    const texto = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : String(valor);
+    return `"${texto.replaceAll('"', '""')}"`;
+  }
+
+  function initCsv() {
+    const botao = porId("btn-csv");
+    if (!botao) return;
+    botao.addEventListener("click", () => {
+      const autores = JSON.parse(porId("dados-autores").textContent);
+      const colunas = COLUNAS[botao.dataset.tipo];
+      const linhas = autores.map((autor) =>
+        colunas.map(([, campo]) => celulaCsv(typeof campo === "function" ? campo(autor) : autor[campo]))
+      );
+      const cabecalho = colunas.map(([titulo]) => celulaCsv(titulo));
+      // BOM e ponto e vírgula: o Excel em português abre com acentos e colunas certas.
+      const csv = "\ufeff" + [cabecalho, ...linhas].map((l) => l.join(";")).join("\r\n");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      link.download = `${botao.dataset.arquivo}-autores.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+  }
+
+  function initAcoes() {
+    porId("btn-imprimir")?.addEventListener("click", () => window.print());
+    const copiar = porId("btn-copiar-link");
+    if (!copiar) return;
+    // Sem parâmetros no endereço (envio por POST) não há link que reabra o relatório.
+    if (!location.search) {
+      copiar.hidden = true;
+      return;
+    }
+    const rotulo = copiar.textContent;
+    copiar.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.origin + location.pathname + location.search);
+        copiar.textContent = "Link copiado";
+      } catch {
+        copiar.textContent = "Copie pela barra de endereço";
+      }
+      setTimeout(() => (copiar.textContent = rotulo), 2500);
+    });
+  }
+
+  initFormulario();
+  initNavegacao();
+  initBusca();
+  initCsv();
+  initAcoes();
 })();

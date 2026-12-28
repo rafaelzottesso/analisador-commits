@@ -74,6 +74,8 @@ não dependem de rede.
 - Timeout total do pipeline: 90s
 - Tamanho máximo do repositório: 200 MB
 - Máximo de commits processados: 5000 (os mais recentes)
+- Aviso de participação baixa: menos da metade da parte igualitária
+  (com 4 autores, abaixo de 12,5% dos commits)
 
 ## Deploy
 
@@ -108,7 +110,7 @@ gcloud run deploy analisador-commits \
   --allow-unauthenticated \
   --memory 1Gi \
   --cpu 1 \
-  --concurrency 30 \
+  --concurrency 8 \
   --min-instances 0 \
   --max-instances 5 \
   --timeout 120s

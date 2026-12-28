@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 
 def format_number(valor: int | float | None, casas: int | None = None) -> str:
     """Ponto como separador de milhar e vírgula como decimal: 12345.6 -> "12.345,6".
@@ -15,3 +17,10 @@ def format_number(valor: int | float | None, casas: int | None = None) -> str:
         casas = 0 if isinstance(valor, int) else 1
     texto = f"{valor:,.{casas}f}"
     return texto.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
+def intensity_level(valor: int, maximo: int) -> int:
+    """Nível de 0 a 4 para colorir uma célula; a raiz evita que um pico apague o resto."""
+    if valor <= 0 or maximo <= 0:
+        return 0
+    return max(1, round(4 * math.sqrt(valor / maximo)))

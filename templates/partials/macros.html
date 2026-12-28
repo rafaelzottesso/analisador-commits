@@ -1,0 +1,84 @@
+{# Diário de commits: autores nas linhas, dias (ou semanas, meses, anos) nas colunas. #}
+{% macro classes_coluna(coluna) %}{% if coluna.is_weekend %} fds{% endif %}{% if coluna.deadline %} prazo{% endif %}{% endmacro %}
+
+{% macro diario(grade, legenda, numeros=true) %}
+<div class="rolagem" tabindex="0" role="region" aria-label="{{ legenda }}">
+  <table class="diario {% if grade.columns|length > 31 %}diario-denso{% endif %}" id="diario">
+    <caption class="so-leitor">{{ legenda }}</caption>
+    <thead>
+      <tr>
+        <th scope="col" rowspan="2" class="nome">Autor</th>
+        {% for grupo in grade.groups %}<th scope="colgroup" colspan="{{ grupo.span }}"><span class="grupo">{% if grupo.span > 2 %}{{ grupo.label }}{% endif %}</span></th>{% endfor %}
+        {% if numeros %}<th scope="col" rowspan="2">Total</th><th scope="col" rowspan="2">Parte</th>{% endif %}
+      </tr>
+      <tr>
+        {% for coluna in grade.columns %}<th scope="col" class="{{ classes_coluna(coluna) }}" title="{{ coluna.title }}{% if coluna.deadline %}: {{ coluna.deadline }}{% endif %}">{{ coluna.label }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for linha in grade.rows %}
+      <tr class="{% if linha.low_participation %}alerta{% endif %}">
+        <th scope="row" class="nome">{{ linha.author_name }}
+          {%- if linha.low_participation %}<small>participação baixa</small>{% endif %}
+          {%- if linha.email_count > 1 %}<small>{{ linha.email_count }} e-mails unidos</small>{% endif %}</th>
+        {% for n in linha.cells %}{% set coluna = grade.columns[loop.index0] -%}
+        <td class="n{{ n|nivel(grade.max_cell) }}{{ classes_coluna(coluna) }}"{% if n %} title="{{ linha.author_name }}, {{ coluna.title }}: {{ n|num }} commit{{ '' if n == 1 else 's' }}"{% endif %}>{% if n %}{{ n }}{% endif %}</td>
+        {%- endfor %}
+        {% if numeros %}<td class="total">{{ linha.total|num }}</td><td class="total">{{ linha.percentage|num }}%</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% if numeros %}
+    <tfoot>
+      <tr>
+        <th scope="row" class="nome">Todos</th>
+        {% for n in grade.totals %}<td class="{{ classes_coluna(grade.columns[loop.index0]) }}">{% if n %}{{ n }}{% endif %}</td>{% endfor %}
+        <td class="total">{{ grade.totals|sum|num }}</td><td class="total">100%</td>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+</div>
+{% endmacro %}
+
+{# Barras horizontais: linhas = lista de (rótulo, valor, complemento). #}
+{% macro barras(linhas, coluna, unidade, codigo=false) %}
+{% set maior = linhas|map(attribute=1)|max if linhas else 0 %}
+<table class="barras">
+  <thead><tr><th scope="col">{{ coluna }}</th><th scope="col" colspan="2">{{ unidade }}</th></tr></thead>
+  <tbody>
+    {% for rotulo, valor, complemento in linhas %}
+    <tr>
+      <th scope="row">{% if codigo %}<code>{{ rotulo }}</code>{% else %}{{ rotulo }}{% endif %}</th>
+      <td class="barra">{% if valor %}<span style="width: {{ (100 * valor / maior)|round(1) }}%"></span>{% endif %}</td>
+      <td class="valor">{{ valor|num }}{% if complemento %} <small>{{ complemento }}</small>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro linhas_alteradas(ins, dels) %}<span class="mais">+{{ ins|num }}</span> <span class="menos">−{{ dels|num }}</span>{% endmacro %}
+
+{% macro cabecalho(report, tipo) %}
+{% set nome = report.repo_url|replace("https://github.com/", "") %}
+<div class="titulo">
+  <h1><a href="{{ report.repo_url }}" rel="noopener noreferrer" target="_blank">{{ nome }}</a></h1>
+  <div class="acoes nao-imprimir">
+    <button type="button" class="botao" id="btn-copiar-link">Copiar link do relatório</button>
+    <button type="button" class="botao" id="btn-csv" data-tipo="{{ tipo }}" data-arquivo="{{ nome|replace('/', '-') }}">Baixar CSV</button>
+    <button type="button" class="botao" id="btn-imprimir">Imprimir ou salvar PDF</button>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro busca() %}
+<label class="busca nao-imprimir">Buscar autor
+  <input type="search" id="busca-autor" autocomplete="off">
+</label>
+<p class="so-leitor" id="resultado-busca" aria-live="polite"></p>
+{% endmacro %}
+
+{% macro aviso_limite(limite) %}
+<p class="aviso">Este histórico passa de {{ limite|num }} commits. Só os {{ limite|num }} mais recentes foram analisados, então o começo do projeto pode estar faltando.</p>
+{% endmacro %}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -15,17 +15,19 @@ from models.commit import (
     AuthorCount,
     AuthorEvolution,
     AuthorStats,
-    AuthorTimelineSeries,
-    AuthorTypeCount,
+    AuthorTypeRow,
     Commit,
+    CommitGrid,
     CommitSizeBucket,
     CommitTypeStats,
     ComparisonReportData,
-    CumulativePoint,
     ExtensionStats,
     FileAuthorCross,
     FileHotspotStats,
     FileStats,
+    GridColumn,
+    GridGroup,
+    GridRow,
     HeatmapData,
     PhaseSummary,
     RecentActivityData,
@@ -44,6 +46,8 @@ from services.formatting import format_number
 
 
 TIPO_NAO_PADRONIZADO = "não padronizado"
+TIPO_MERGE = "merge"
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 DIAS_SEMANA = [
     "Segunda",
     "Terça",
@@ -68,17 +72,18 @@ def build_report(
     if not commits:
         raise ValueError("build_report exige ao menos um commit")
 
+    autores = _autores(commits)
     return ReportData(
         summary=_resumo(commits, analysis_limited),
-        authors=_autores(commits),
-        cumulative_contribution=_contribuicao_acumulada(commits),
+        authors=autores,
+        commit_grid=_diario(commits, autores),
         recent_activity=_atividade_recente(commits),
-        commit_types=_tipos(commits),
+        commit_types=_tipos(commits, autores),
         timeline=_linha_do_tempo(commits),
         commit_size_buckets=_tamanho_commits(commits),
         time_heatmap=_heatmap(commits),
         file_hotspots=_hotspots(commits),
-        attention_flags=_pontos_de_atencao(commits),
+        attention_flags=_pontos_de_atencao(commits, autores),
         repo_url=repo_url,
         generated_at=datetime.now(timezone(timedelta(hours=-3))),
     )
@@ -132,6 +137,7 @@ def build_comparison_report(
     repo_url: str,
     date_1: datetime,
     date_2: datetime,
+    analysis_limited: bool = False,
 ) -> ComparisonReportData:
     """Gera o relatório comparativo de evolução entre duas entregas."""
     if not commits_p1 and not commits_p2 and not commits_after:
@@ -141,6 +147,7 @@ def build_comparison_report(
     p2_summary = _resumo_fase("Fase 2 (Entrega 2)", commits_p2, date_2)
     authors_evol = _evolucao_autores(commits_p1, commits_p2, date_2)
     types_comp = _comparar_tipos(commits_p1, commits_p2)
+    todos = commits_p1 + commits_p2 + commits_after
     insights = _gerar_insights_comparacao(
         p1_summary, p2_summary, authors_evol, len(commits_after)
     )
@@ -156,6 +163,11 @@ def build_comparison_report(
         types_comparison=types_comp,
         commits_after_deadline=len(commits_after),
         insights=insights,
+        commit_grid=_diario(
+            todos, _autores(todos), {"Entrega 1": date_1.date(), "Entrega 2": date_2.date()}
+        ),
+        analysis_limited=analysis_limited,
+        max_commits_limit=config.MAX_COMMITS if analysis_limited else None,
     )
 
 
@@ -180,9 +192,7 @@ def _resumo_fase(label: str, commits: list[Commit], end_date: datetime) -> Phase
     total_authors = len({c.author_email for c in commits})
     total_insertions = sum(ins for c in commits for ins, _ in [_linhas(c)])
     total_deletions = sum(dels for c in commits for _, dels in [_linhas(c)])
-    conventional_pct = _percentual(
-        sum(1 for c in commits if c.is_conventional), total_commits
-    )
+    conventional_pct = _aderencia(commits)
     commits_with_coauthors = sum(1 for c in commits if c.co_authors)
 
     limite_48h = end_date - timedelta(hours=48)
@@ -346,7 +356,7 @@ def _gerar_insights_comparacao(
         if len(inativos) > 3:
             nomes += f" e mais {len(inativos) - 3}"
         insights.append(
-            f"⚠️ {format_number(len(inativos))} autor(es) atuaram na Fase 1 mas não realizaram nenhum commit na Fase 2: {nomes}."
+            f"{format_number(len(inativos))} autor(es) atuaram na Fase 1 mas não realizaram nenhum commit na Fase 2: {nomes}."
         )
 
     novos = [a.name for a in authors if a.commits_p1 == 0 and a.commits_p2 > 0]
@@ -355,41 +365,41 @@ def _gerar_insights_comparacao(
         if len(novos) > 3:
             nomes += f" e mais {len(novos) - 3}"
         insights.append(
-            f"ℹ️ {format_number(len(novos))} autor(es) começaram a commitar apenas na Fase 2: {nomes}."
+            f"{format_number(len(novos))} autor(es) começaram a commitar apenas na Fase 2: {nomes}."
         )
 
     crammers = [a.name for a in authors if a.alert_cramming]
     if crammers:
         nomes = ", ".join(crammers[:3])
         insights.append(
-            f"⚡ Concentração de véspera: {nomes} realizou(ram) mais de 80% dos seus commits da Fase 2 nas últimas 24 horas antes do prazo."
+            f"Concentração de véspera: {nomes} realizou(ram) mais de 80% dos seus commits da Fase 2 nas últimas 24 horas antes do prazo."
         )
 
     massives = [a.name for a in authors if a.alert_massive_commit]
     if massives:
         nomes = ", ".join(massives[:3])
         insights.append(
-            f"📦 Commit massivo isolado: {nomes} realizou um único commit na Fase 2 com mais de 500 linhas alteradas."
+            f"Commit massivo isolado: {nomes} realizou um único commit na Fase 2 com mais de 500 linhas alteradas."
         )
 
     if phase_1.total_commits > 0 and phase_2.total_commits > 0:
         diff_cc = phase_2.conventional_pct - phase_1.conventional_pct
         if diff_cc >= 10:
             insights.append(
-                f"✨ Evolução de padronização: a aderência ao Conventional Commits saltou de {format_number(phase_1.conventional_pct)}% na Fase 1 para {format_number(phase_2.conventional_pct)}% na Fase 2 (+{format_number(round(diff_cc, 1))}%)."
+                f"Evolução de padronização: a aderência ao Conventional Commits saltou de {format_number(phase_1.conventional_pct)}% na Fase 1 para {format_number(phase_2.conventional_pct)}% na Fase 2 (+{format_number(round(diff_cc, 1))}%)."
             )
         elif diff_cc <= -15:
             insights.append(
-                f"⚠️ Queda na padronização: a aderência ao Conventional Commits caiu de {format_number(phase_1.conventional_pct)}% na Fase 1 para {format_number(phase_2.conventional_pct)}% na Fase 2 ({format_number(round(diff_cc, 1))}%)."
+                f"Queda na padronização: a aderência ao Conventional Commits caiu de {format_number(phase_1.conventional_pct)}% na Fase 1 para {format_number(phase_2.conventional_pct)}% na Fase 2 ({format_number(round(diff_cc, 1))}%)."
             )
 
     if commits_after > 0:
         insights.append(
-            f"🕒 Entregas fora do prazo: foram registrados {format_number(commits_after)} commit(s) após a data limite da Entrega 2."
+            f"Entregas fora do prazo: foram registrados {format_number(commits_after)} commit(s) após a data limite da Entrega 2."
         )
 
     if phase_2.total_commits == 0:
-        insights.append("⚠️ Nenhum commit foi registrado no período da Fase 2.")
+        insights.append("Nenhum commit foi registrado no período da Fase 2.")
 
     return insights
 
@@ -399,6 +409,8 @@ def _gerar_insights_comparacao(
 def _tipo(commit: Commit) -> str:
     if commit.is_conventional and commit.cc_type:
         return commit.cc_type
+    if commit.is_merge:
+        return TIPO_MERGE
     return TIPO_NAO_PADRONIZADO
 
 
@@ -414,6 +426,12 @@ def _percentual(parte: int, total: int) -> float:
     return round(100.0 * parte / total, 1)
 
 
+def _aderencia(commits: list[Commit]) -> float:
+    """% de Conventional Commits, sem contar merges: a mensagem deles é automática."""
+    diretos = [commit for commit in commits if not commit.is_merge]
+    return _percentual(sum(1 for c in diretos if c.is_conventional), len(diretos))
+
+
 def _janela_final(commits: list[Commit], horas: int) -> list[Commit]:
     """Commits dentro das últimas `horas` a partir do commit mais recente."""
     fim = max(commit.committed_at for commit in commits)
@@ -425,7 +443,6 @@ def _resumo(commits: list[Commit], limitado: bool) -> SummaryStats:
     emails = {commit.author_email for commit in commits}
     insercoes = remocoes = 0
     merges = 0
-    conventional = 0
     com_coautoria = 0
     for commit in commits:
         ins, dele = _linhas(commit)
@@ -433,8 +450,6 @@ def _resumo(commits: list[Commit], limitado: bool) -> SummaryStats:
         remocoes += dele
         if commit.is_merge:
             merges += 1
-        if commit.is_conventional:
-            conventional += 1
         if commit.co_authors:
             com_coautoria += 1
 
@@ -447,7 +462,7 @@ def _resumo(commits: list[Commit], limitado: bool) -> SummaryStats:
         period_end=max(datas),
         total_insertions=insercoes,
         total_deletions=remocoes,
-        conventional_adherence_pct=_percentual(conventional, len(commits)),
+        conventional_adherence_pct=_aderencia(commits),
         merge_commits=merges,
         direct_commits=len(commits) - merges,
         analysis_limited=limitado,
@@ -503,6 +518,7 @@ def _autores(commits: list[Commit]) -> list[AuthorStats]:
                 ],
                 low_participation=pct < limiar,
                 coauthored_commit_count=coautoria_count.get(email, 0),
+                emails=sorted({c.original_email or c.author_email for c in grupo}),
             )
         )
 
@@ -510,36 +526,109 @@ def _autores(commits: list[Commit]) -> list[AuthorStats]:
     return resultado
 
 
-def _contribuicao_acumulada(commits: list[Commit]) -> list[AuthorTimelineSeries]:
-    """Commits acumulados ao longo do tempo para os autores mais ativos."""
-    calendario = _calendario(commits)
-    por_autor: dict[str, list[Commit]] = defaultdict(list)
-    nomes: dict[str, str] = {}
-    for commit in commits:
-        por_autor[commit.author_email].append(commit)
-        nomes[commit.author_email] = commit.author_name
+def _unidade_do_diario(inicio: date, fim: date) -> str:
+    """Menor unidade de tempo que cabe na largura do relatório."""
+    dias = (fim - inicio).days + 1
+    if dias <= config.GRID_MAX_COLUMNS:
+        return "dia"
+    if dias / 7 <= config.GRID_MAX_COLUMNS - 1:
+        return "semana"
+    if dias / 30 <= config.GRID_MAX_COLUMNS - 2:
+        return "mês"
+    return "ano"
 
-    top_emails = [
-        email
-        for email, _ in sorted(
-            por_autor.items(), key=lambda item: len(item[1]), reverse=True
-        )[: config.CUMULATIVE_TOP_AUTHORS]
+
+def _inicio_do_periodo(dia: date, unidade: str) -> date:
+    if unidade == "semana":
+        return dia - timedelta(days=dia.weekday())
+    if unidade == "mês":
+        return dia.replace(day=1)
+    if unidade == "ano":
+        return dia.replace(month=1, day=1)
+    return dia
+
+
+def _proximo_periodo(inicio: date, unidade: str) -> date:
+    passo = {"dia": 1, "semana": 7, "mês": 32, "ano": 366}[unidade]
+    return _inicio_do_periodo(inicio + timedelta(days=passo), unidade)
+
+
+def _coluna(inicio: date, unidade: str) -> tuple[str, GridColumn]:
+    """Devolve o rótulo do grupo (mês ou ano) e a coluna do período."""
+    mes = MESES[inicio.month - 1]
+    if unidade == "ano":
+        return "", GridColumn(label=str(inicio.year), title=str(inicio.year))
+    if unidade == "mês":
+        return str(inicio.year), GridColumn(label=mes[0], title=f"{mes}/{inicio.year}")
+    data = inicio.strftime("%d/%m/%Y")
+    return f"{mes}/{inicio.year}", GridColumn(
+        label=str(inicio.day),
+        title=data if unidade == "dia" else f"semana de {data}",
+        is_weekend=unidade == "dia" and inicio.weekday() >= 5,
+    )
+
+
+def _diario(
+    commits: list[Commit],
+    autores: list[AuthorStats],
+    prazos: dict[str, date] | None = None,
+) -> CommitGrid:
+    """Commits por autor e período, na maior resolução que couber na tela."""
+    datas = [commit.committed_at.date() for commit in commits]
+    inicio, fim = min(datas), max(datas)
+    unidade = _unidade_do_diario(inicio, fim)
+
+    periodos: list[date] = []
+    atual = _inicio_do_periodo(inicio, unidade)
+    while atual <= fim:
+        periodos.append(atual)
+        atual = _proximo_periodo(atual, unidade)
+    indice = {periodo: i for i, periodo in enumerate(periodos)}
+
+    colunas: list[GridColumn] = []
+    grupos: list[GridGroup] = []
+    for periodo in periodos:
+        rotulo, coluna = _coluna(periodo, unidade)
+        colunas.append(coluna)
+        if grupos and grupos[-1].label == rotulo:
+            grupos[-1].span += 1
+        else:
+            grupos.append(GridGroup(label=rotulo, span=1))
+
+    for nome, dia in (prazos or {}).items():
+        posicao = indice.get(_inicio_do_periodo(dia, unidade))
+        if posicao is not None:
+            anterior = colunas[posicao].deadline
+            colunas[posicao].deadline = f"{anterior} e {nome}" if anterior else nome
+
+    contagem: dict[str, list[int]] = defaultdict(lambda: [0] * len(periodos))
+    totais = [0] * len(periodos)
+    for commit, data in zip(commits, datas):
+        posicao = indice[_inicio_do_periodo(data, unidade)]
+        contagem[commit.author_email][posicao] += 1
+        totais[posicao] += 1
+
+    visiveis = autores[: config.GRID_MAX_AUTHORS]
+    linhas = [
+        GridRow(
+            author_name=autor.name,
+            cells=contagem[autor.email],
+            total=autor.commit_count,
+            percentage=autor.commit_pct,
+            low_participation=autor.low_participation,
+            email_count=len(autor.emails),
+        )
+        for autor in visiveis
     ]
-
-    series: list[AuthorTimelineSeries] = []
-    for email in top_emails:
-        por_dia: Counter[str] = Counter(
-            commit.committed_at.date().isoformat() for commit in por_autor[email]
-        )
-        acumulado = 0
-        pontos: list[CumulativePoint] = []
-        for dia in calendario:
-            acumulado += por_dia.get(dia.date().isoformat(), 0)
-            pontos.append(CumulativePoint(date=dia.date().isoformat(), cumulative_commits=acumulado))
-        series.append(
-            AuthorTimelineSeries(author_email=email, author_name=nomes[email], points=pontos)
-        )
-    return series
+    return CommitGrid(
+        unit=unidade,
+        groups=grupos,
+        columns=colunas,
+        rows=linhas,
+        totals=totais,
+        max_cell=max(max(linha.cells) for linha in linhas),
+        hidden_authors=len(autores) - len(visiveis),
+    )
 
 
 def _atividade_recente(commits: list[Commit]) -> RecentActivityData:
@@ -590,7 +679,7 @@ def _atividade_recente(commits: list[Commit]) -> RecentActivityData:
                 last_commit_at=ultimo,
                 recent_messages=[
                     RecentMessage(
-                        date=commit.committed_at.date().isoformat(),
+                        date=commit.committed_at.strftime("%d/%m/%Y"),
                         summary=commit.message_summary.strip() or "(sem mensagem)",
                         sha_short=commit.sha_short,
                     )
@@ -610,7 +699,7 @@ def _atividade_recente(commits: list[Commit]) -> RecentActivityData:
     )
 
 
-def _tipos(commits: list[Commit]) -> CommitTypeStats:
+def _tipos(commits: list[Commit], autores: list[AuthorStats]) -> CommitTypeStats:
     total = len(commits)
     contagem: Counter[str] = Counter(_tipo(commit) for commit in commits)
     tipos = [
@@ -622,20 +711,16 @@ def _tipos(commits: list[Commit]) -> CommitTypeStats:
         for tipo, qtd in contagem.most_common()
     ]
 
-    cruzado: Counter[tuple[str, str, str]] = Counter()
-    nomes: dict[str, str] = {}
-    for commit in commits:
-        nomes[commit.author_email] = commit.author_name
-        cruzado[(commit.author_email, commit.author_name, _tipo(commit))] += 1
-
     por_autor = [
-        AuthorTypeCount(
-            author_email=email,
-            author_name=nome,
-            commit_type=tipo,
-            count=qtd,
+        AuthorTypeRow(
+            author_email=autor.email,
+            author_name=autor.name,
+            counts=[
+                next((t.count for t in autor.top_commit_types if t.commit_type == tipo.commit_type), 0)
+                for tipo in tipos
+            ],
         )
-        for (email, nome, tipo), qtd in cruzado.most_common()
+        for autor in autores
     ]
 
     com_escopo = sum(1 for commit in commits if commit.cc_scope)
@@ -819,12 +904,46 @@ def _normalizar_mensagem(texto: str) -> str:
     return _PONTUACAO_RE.sub("", texto.lower()).strip()
 
 
-def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
-    flags: list[AttentionFlag] = []
+def _baixa_participacao(autores: list[AuthorStats], total: int) -> list[AttentionFlag]:
+    poucos = [autor for autor in autores if autor.low_participation]
+    if not poucos:
+        return []
+    limiar = format_number(round(config.participation_threshold_pct(len(autores)), 1))
+    if len(poucos) > 5:
+        return [
+            AttentionFlag(
+                kind="baixa_participacao",
+                message=(
+                    f"{format_number(len(poucos))} autores têm menos de {limiar}% dos commits, "
+                    "metade do que caberia a cada um."
+                ),
+                details="",
+            )
+        ]
+    return [
+        AttentionFlag(
+            kind="baixa_participacao",
+            message=(
+                f"{autor.name} fez {format_number(autor.commit_count)} dos "
+                f"{format_number(total)} commits ({format_number(autor.commit_pct)}%), "
+                f"menos da metade do que caberia a cada autor."
+            ),
+            details=autor.email,
+        )
+        for autor in poucos
+    ]
+
+
+def _pontos_de_atencao(
+    commits: list[Commit], autores: list[AuthorStats]
+) -> list[AttentionFlag]:
+    flags = _baixa_participacao(autores, len(commits))
+    # Merges têm mensagem automática e repetem linhas já contadas nos commits.
+    diretos = [commit for commit in commits if not commit.is_merge]
 
     curtas = [
         commit
-        for commit in commits
+        for commit in diretos
         if len(commit.message_summary.strip()) < config.SHORT_MESSAGE_CHARS
     ]
     if curtas:
@@ -835,12 +954,13 @@ def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
                     f"{format_number(len(curtas))} commit(s) com mensagem vazia ou com menos de "
                     f"{config.SHORT_MESSAGE_CHARS} caracteres."
                 ),
-                details=", ".join(c.sha_short for c in curtas[:8]),
+                details="",
+                shas=[c.sha_short for c in curtas[:8]],
             )
         )
 
     enormes = []
-    for commit in commits:
+    for commit in diretos:
         ins, dele = _linhas(commit)
         if ins + dele >= config.HUGE_COMMIT_LINES:
             enormes.append(commit)
@@ -852,12 +972,13 @@ def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
                     f"{format_number(len(enormes))} commit(s) alteram {format_number(config.HUGE_COMMIT_LINES)} "
                     "linhas ou mais de uma vez — possível trabalho acumulado."
                 ),
-                details=", ".join(c.sha_short for c in enormes[:8]),
+                details="",
+                shas=[c.sha_short for c in enormes[:8]],
             )
         )
 
     repetidas: dict[str, list[Commit]] = defaultdict(list)
-    for commit in commits:
+    for commit in diretos:
         chave = _normalizar_mensagem(commit.message_summary)
         if chave:
             repetidas[chave].append(commit)
@@ -892,8 +1013,8 @@ def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
                 AttentionFlag(
                     kind="concentracao_temporal",
                     message=(
-                        f"Todos os {format_number(len(grupo))} commits de {nome} ({email}) "
-                        f"ocorreram no mesmo dia ({next(iter(dias)).isoformat()})."
+                        f"Todos os {format_number(len(grupo))} commits de {nome} "
+                        f"ocorreram no mesmo dia ({next(iter(dias)).strftime('%d/%m/%Y')})."
                     ),
                     details=email,
                 )
@@ -914,7 +1035,8 @@ def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
                             f"{config.LAST_WINDOW_HOURS}h do histórico — possível "
                             "corrida de última hora."
                         ),
-                        details=", ".join(c.sha_short for c in janela[:8]),
+                        details="",
+                        shas=[c.sha_short for c in janela[:8]],
                     )
                 )
 
@@ -929,7 +1051,8 @@ def _pontos_de_atencao(commits: list[Commit]) -> list[AttentionFlag]:
             AttentionFlag(
                 kind="revert",
                 message=f"{format_number(len(reverts))} revert(s) ou merge(s) de reversão encontrados.",
-                details=", ".join(c.sha_short for c in reverts[:8]),
+                details="",
+                shas=[c.sha_short for c in reverts[:8]],
             )
         )
 

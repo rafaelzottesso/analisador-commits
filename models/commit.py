@@ -35,6 +35,8 @@ class Commit:
     cc_scope: str | None = None
     cc_description: str | None = None
     is_conventional: bool = False
+    # E-mail como veio do Git, antes de unify_authors juntar os da mesma pessoa.
+    original_email: str | None = None
 
 
 @dataclass
@@ -93,14 +95,14 @@ class AuthorStats:
     top_commit_types: list[TypeCount]
     low_participation: bool
     coauthored_commit_count: int
+    emails: list[str] = field(default_factory=list)
 
 
 @dataclass
-class AuthorTypeCount:
+class AuthorTypeRow:
     author_email: str
     author_name: str
-    commit_type: str
-    count: int
+    counts: list[int]
 
 
 @dataclass
@@ -112,7 +114,7 @@ class ScopeCount:
 @dataclass
 class CommitTypeStats:
     types: list[TypeCount]
-    by_author: list[AuthorTypeCount]
+    by_author: list[AuthorTypeRow]
     with_scope_count: int
     top_scopes: list[ScopeCount]
 
@@ -187,16 +189,40 @@ class CommitSizeBucket:
 
 
 @dataclass
-class CumulativePoint:
-    date: str
-    cumulative_commits: int
+class GridColumn:
+    label: str
+    title: str
+    is_weekend: bool = False
+    deadline: str | None = None
 
 
 @dataclass
-class AuthorTimelineSeries:
-    author_email: str
+class GridGroup:
+    label: str
+    span: int
+
+
+@dataclass
+class GridRow:
     author_name: str
-    points: list[CumulativePoint]
+    cells: list[int]
+    total: int
+    percentage: float
+    low_participation: bool = False
+    email_count: int = 1
+
+
+@dataclass
+class CommitGrid:
+    """Diário de commits: autores nas linhas, períodos nas colunas."""
+
+    unit: str
+    groups: list[GridGroup]
+    columns: list[GridColumn]
+    rows: list[GridRow]
+    totals: list[int]
+    max_cell: int
+    hidden_authors: int
 
 
 @dataclass
@@ -234,13 +260,14 @@ class AttentionFlag:
     kind: str
     message: str
     details: str
+    shas: list[str] = field(default_factory=list)
 
 
 @dataclass
 class ReportData:
     summary: SummaryStats
     authors: list[AuthorStats]
-    cumulative_contribution: list[AuthorTimelineSeries]
+    commit_grid: CommitGrid
     recent_activity: RecentActivityData
     commit_types: CommitTypeStats
     timeline: TimelineData
@@ -317,6 +344,9 @@ class ComparisonReportData:
     types_comparison: list[TypeComparison]
     commits_after_deadline: int
     insights: list[str]
+    commit_grid: CommitGrid
+    analysis_limited: bool = False
+    max_commits_limit: int | None = None
 
     @property
     def generated_at_sp(self) -> datetime:

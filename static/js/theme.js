@@ -2,31 +2,36 @@
   "use strict";
 
   const CHAVE = "analisador-commits:tema";
+  const raiz = document.documentElement;
 
   function temaPreferido() {
     const salvo = localStorage.getItem(CHAVE);
-    if (salvo === "light" || salvo === "dark") {
-      return salvo;
-    }
+    if (salvo === "light" || salvo === "dark") return salvo;
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
-  function aplicarTema(tema) {
-    document.documentElement.setAttribute("data-bs-theme", tema);
+  function aplicar(tema) {
+    raiz.dataset.tema = tema;
+    const botao = document.getElementById("botao-tema");
+    if (botao) botao.textContent = tema === "dark" ? "Tema claro" : "Tema escuro";
   }
 
-  aplicarTema(temaPreferido());
+  aplicar(temaPreferido());
 
   window.addEventListener("DOMContentLoaded", () => {
-    const botao = document.getElementById("botao-tema");
-    if (!botao) {
-      return;
-    }
-    botao.addEventListener("click", () => {
-      const atual = document.documentElement.getAttribute("data-bs-theme");
-      const proximo = atual === "dark" ? "light" : "dark";
-      aplicarTema(proximo);
+    aplicar(raiz.dataset.tema);
+    document.getElementById("botao-tema")?.addEventListener("click", () => {
+      const proximo = raiz.dataset.tema === "dark" ? "light" : "dark";
+      aplicar(proximo);
       localStorage.setItem(CHAVE, proximo);
     });
   });
+
+  // O papel é sempre claro: o tema escuro gastaria tinta e perderia contraste.
+  let temaAntes = null;
+  window.addEventListener("beforeprint", () => {
+    temaAntes = raiz.dataset.tema;
+    aplicar("light");
+  });
+  window.addEventListener("afterprint", () => temaAntes && aplicar(temaAntes));
 })();

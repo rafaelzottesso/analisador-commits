@@ -78,7 +78,7 @@ def test_renderiza_tela_comparativa(client) -> None:
     assert "Resumo executivo" in html
     assert "Participação por autor" in html
     assert "Pontos de atenção" in html
-    assert "grafico-comparativo-autores" in html
+    assert 'id="diario"' in html
 
 
 def test_post_com_datas_invalidas(client) -> None:
@@ -157,4 +157,33 @@ def test_post_analisar_e2e_com_uma_data(client, tmp_path) -> None:
     assert "Análise congelada até 15/03/2024".encode("utf-8") in resposta.data
 
 
+def test_erro_preserva_o_que_foi_digitado(client) -> None:
+    resposta = client.get("/analisar?url=https://gitlab.com/a/b&date_1=2024-03-15")
+    html = resposta.get_data(as_text=True)
+    assert resposta.status_code == 400
+    assert 'value="https://gitlab.com/a/b"' in html
+    assert 'value="2024-03-15"' in html
 
+
+def test_get_sem_url_volta_ao_inicio(client) -> None:
+    resposta = client.get("/analisar")
+    assert resposta.status_code == 302
+    assert resposta.location == "/"
+
+
+def test_get_une_emails_da_mesma_pessoa(client, tmp_path) -> None:
+    from unittest.mock import patch
+    from tests.git_helpers import add_commit, init_repo
+
+    repo_path = tmp_path / "repo_get"
+    init_repo(repo_path)
+    add_commit(repo_path, "feat: um", "a.txt", "1", author_name="Ana Souza", author_email="Ana@X.com")
+    add_commit(repo_path, "feat: dois", "a.txt", "2", author_name="Ana Souza", author_email="ana@casa.com")
+    with (
+        patch("routes.analyzer.check_repo_size"),
+        patch("routes.analyzer.clone_repository", return_value=repo_path),
+        patch("routes.analyzer.cleanup_repo"),
+    ):
+        html = client.get("/analisar?url=owner/repo").get_data(as_text=True)
+    assert "2 commits de 1 autor," in html
+    assert "2 e-mails unidos" in html

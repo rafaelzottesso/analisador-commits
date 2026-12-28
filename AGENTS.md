@@ -37,17 +37,17 @@ O **Analisador de Commits** é uma ferramenta web para professores avaliarem o h
 - **Linguagem & Framework:** Python 3.12+ e Flask (sem Django, sem ORM, sem migrations).
 - **Processamento de Dados:** pandas para agregações estatísticas de commits e autores.
 - **Git:** Extração direta via `git log --numstat` em clones bare temporários.
-- **Visualização:** Plotly.js / CSS customizado renderizado no browser a partir de JSON servido pelo Flask.
+- **Visualização:** tabelas e barras em HTML/CSS geradas pelo Jinja (`templates/partials/macros.html`), sem biblioteca de gráficos nem framework CSS.
 - **Infraestrutura:** Google Cloud Run (container Docker com `git` instalado, escala a zero).
 - **Documentação histórica:** Os documentos originais de concepção e o prompt inicial estão arquivados em `planejamento/`.
 
 ### Princípio Fundamental: Stateless por Design
 A aplicação **não tem banco de dados, nem sistema de autenticação, nem sessões persistidas em disco**. Cada requisição é independente:
-1. Recebe a URL via formulário web (`POST /analisar`).
+1. Recebe a URL pelo formulário (`GET /analisar?url=...`, que torna o relatório compartilhável; `POST` também é aceito). Cada abertura refaz a análise.
 2. Valida a URL e checa o tamanho na API do GitHub (`services/validators.py`).
 3. Clona o repositório em diretório temporário (`services/cloner.py`).
 4. Extrai o histórico e métricas (`services/extractor.py` e `services/conventional_commits.py`).
-5. Agrega os dados com pandas (`services/analyzer.py`).
+5. Une os e-mails da mesma pessoa (`services/identities.py`) e agrega os dados com pandas (`services/analyzer.py`).
 6. **Remove os arquivos clonados obrigatoriamente** no `finally` (`services/cleanup.py`).
 7. Renderiza o relatório HTML (`templates/report.html`).
 
@@ -72,6 +72,14 @@ A aplicação **não tem banco de dados, nem sistema de autenticação, nem sess
   - **Documentação e Variáveis:** Comentários, docstrings e variáveis internas em **português** (alinhado aos padrões do projeto).
   - **Interface do Usuário (UI):** 100% em **português do Brasil (pt-BR)**.
 - **Tratamento de Exceções:** Tratar exceções conhecidas nos serviços gerando erros amigáveis mapeados (`services/errors.py`). Nunca expor *stack traces* na interface web.
+
+### Identidade visual: diário de classe
+
+- O diário de commits (autores nas linhas, dias nas colunas) é o elemento central. Projetos longos agrupam por semana, mês ou ano.
+- As cores ficam nas variáveis do topo de `static/css/app.css`: papel pautado verde e tinta azul no tema claro, lousa no escuro.
+- **Vermelho só para o que pede a atenção do professor** (e para erros e prazos). Nunca como decoração.
+- Fonte Archivo, servida de `static/fonts/`. Não adicionar CDNs.
+- Toda informação dada por cor também aparece em texto ou número.
 
 ---
 
@@ -118,7 +126,7 @@ gcloud run deploy analisador-commits \
   --allow-unauthenticated \
   --memory 1Gi \
   --cpu 1 \
-  --concurrency 30 \
+  --concurrency 8 \
   --min-instances 0 \
   --max-instances 5 \
   --timeout 120s

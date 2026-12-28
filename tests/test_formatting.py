@@ -24,3 +24,11 @@ def test_casas_explicitas() -> None:
 
 def test_none_vira_vazio() -> None:
     assert format_number(None) == ""
+
+
+def test_nivel_de_intensidade() -> None:
+    from services.formatting import intensity_level
+
+    assert intensity_level(0, 14) == 0
+    assert intensity_level(1, 5000) == 1
+    assert [intensity_level(n, 14) for n in (1, 3, 6, 14)] == [1, 2, 3, 4]

@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
+import config
 from models.commit import Commit, FileChange
 from services.analyzer import TIPO_NAO_PADRONIZADO, build_report
 from services.conventional_commits import enrich_commit
@@ -214,19 +217,46 @@ class TestBuildReport:
         kinds = {flag.kind for flag in relatorio.attention_flags}
         assert "corrida_final" in kinds
 
-    def test_contribuicao_acumulada_cresce_por_dia(self) -> None:
+    def test_diario_conta_commits_por_autor_e_dia(self) -> None:
         commits = [
             _commit("feat: a", email="ana@example.com", dia=15),
-            _commit("feat: b", email="ana@example.com", dia=16),
-            _commit("feat: c", email="ana@example.com", dia=17),
+            _commit("feat: b", email="ana@example.com", dia=17),
+            _commit("feat: c", email="bruno@example.com", nome="Bruno", dia=17),
         ]
+        grade = build_report(commits, "https://github.com/o/r").commit_grid
+        assert grade.unit == "dia"
+        assert [c.label for c in grade.columns] == ["15", "16", "17"]
+        assert [c.is_weekend for c in grade.columns] == [False, True, True]
+        assert grade.rows[0].cells == [1, 0, 1]
+        assert grade.totals == [1, 0, 2]
+
+    @pytest.mark.parametrize(
+        ("dias", "unidade"), [(61, "dia"), (62, "semana"), (420, "semana"), (900, "mês"), (5000, "ano")]
+    )
+    def test_diario_agrupa_projetos_longos(self, dias: int, unidade: str) -> None:
+        inicio = _dt(1)
+        commits = [_commit("feat: a", quando=inicio), _commit("feat: b", quando=inicio + timedelta(days=dias))]
+        grade = build_report(commits, "https://github.com/o/r").commit_grid
+        assert grade.unit == unidade
+        assert len(grade.columns) <= config.GRID_MAX_COLUMNS
+        assert sum(grupo.span for grupo in grade.groups) == len(grade.columns)
+        assert sum(grade.totals) == 2
+
+    def test_participacao_baixa_em_equipe_pequena(self) -> None:
+        commits = [_commit(f"feat: {i}", dia=1 + i % 20) for i in range(30)]
+        commits += [_commit(f"feat: {i}", email="b@x.com", nome="Bruno", dia=1 + i % 20) for i in range(30)]
+        commits += [_commit("feat: x", email="d@x.com", nome="Diego", dia=20) for _ in range(2)]
         relatorio = build_report(commits, "https://github.com/o/r")
-        serie = next(
-            s for s in relatorio.cumulative_contribution if s.author_email == "ana@example.com"
-        )
-        acumulados = [p.cumulative_commits for p in serie.points]
-        assert acumulados == sorted(acumulados)
-        assert acumulados[-1] == 3
+        assert [a.name for a in relatorio.authors if a.low_participation] == ["Diego"]
+        aviso = next(f for f in relatorio.attention_flags if f.kind == "baixa_participacao")
+        assert "Diego fez 2 dos 62 commits" in aviso.message
+
+    def test_merge_nao_reduz_aderencia_nem_conta_como_mensagem_repetida(self) -> None:
+        commits = [_commit("feat: a")] + [_commit("Merge branch 'main'", is_merge=True) for _ in range(3)]
+        relatorio = build_report(commits, "https://github.com/o/r")
+        assert relatorio.summary.conventional_adherence_pct == 100.0
+        assert {t.commit_type: t.count for t in relatorio.commit_types.types} == {"merge": 3, "feat": 1}
+        assert "mensagem_repetida" not in {f.kind for f in relatorio.attention_flags}
 
     def test_fuso_horario_sao_paulo(self) -> None:
         commits = [_commit("feat: a", dia=15)]
@@ -363,4 +393,14 @@ class TestComparisonReport:
         assert report.phase_2.conventional_pct == 0.0
         assert any("Nenhum commit foi registrado no período da Fase 2" in i for i in report.insights)
 
+    def test_comparativo_marca_prazos_e_historico_cortado(self) -> None:
+        from services.analyzer import build_comparison_report
 
+        report = build_comparison_report(
+            [_commit("feat: a", dia=10)], [_commit("feat: b", dia=16)], [_commit("feat: c", dia=22)],
+            "https://github.com/o/r", _dt(15, 23), _dt(20, 23), analysis_limited=True,
+        )
+        prazos = {c.label: c.deadline for c in report.commit_grid.columns if c.deadline}
+        assert prazos == {"15": "Entrega 1", "20": "Entrega 2"}
+        assert report.analysis_limited is True
+        assert report.max_commits_limit == config.MAX_COMMITS

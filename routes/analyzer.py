@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import time
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, redirect, render_template, request, url_for
+from werkzeug.wrappers import Response
 
 import config
 from services.analyzer import (
@@ -18,6 +19,7 @@ from services.cleanup import cleanup_repo
 from services.cloner import clone_repository
 from services.errors import AnalyzerError, CloneTimeoutError
 from services.extractor import extract_commits
+from services.identities import unify_authors
 from services.serialize import to_jsonable
 from services.validators import check_repo_size, parse_date_filters, parse_github_url
 
@@ -38,15 +40,18 @@ def index() -> str:
     return render_template("index.html")
 
 
-@bp.post("/analisar")
-def analisar() -> tuple[str, int] | str:
+@bp.route("/analisar", methods=["GET", "POST"])
+def analisar() -> tuple[str, int] | str | Response:
+    """Aceita GET para o endereço do relatório poder ser salvo e compartilhado."""
+    if request.method == "GET" and "url" not in request.args:
+        return redirect(url_for("analyzer.index"))
     tmp_dir = None
     inicio = time.monotonic()
     try:
-        url = request.form.get("url", "")
+        url = request.values.get("url", "")
         repo = parse_github_url(url)
-        date_1_raw = request.form.get("date_1")
-        date_2_raw = request.form.get("date_2")
+        date_1_raw = request.values.get("date_1")
+        date_2_raw = request.values.get("date_2")
         dt_1, dt_2 = parse_date_filters(date_1_raw, date_2_raw)
 
         check_repo_size(repo)
@@ -54,6 +59,7 @@ def analisar() -> tuple[str, int] | str:
         tmp_dir = clone_repository(repo.canonical_url)
         _garantir_tempo(inicio)
         commits, limitado = extract_commits(tmp_dir)
+        commits = unify_authors(commits)
         _garantir_tempo(inicio)
         url_exibicao = f"https://github.com/{repo.owner}/{repo.name}"
 
@@ -61,7 +67,7 @@ def analisar() -> tuple[str, int] | str:
         if dt_1 is not None and dt_2 is not None:
             f1, f2, after = split_commits_by_phases(commits, dt_1, dt_2)
             relatorio_comp = build_comparison_report(
-                f1, f2, after, url_exibicao, dt_1, dt_2
+                f1, f2, after, url_exibicao, dt_1, dt_2, limitado
             )
             return render_template(
                 "comparison_report.html",
@@ -92,18 +98,17 @@ def analisar() -> tuple[str, int] | str:
             report_json=to_jsonable(relatorio),
         )
     except AnalyzerError as exc:
-        return render_template(
-            "partials/error.html",
-            mensagem=exc.user_message,
-        ), 400
+        return _formulario_com_erro(exc.user_message), 400
     except Exception:
         logger.exception("Erro inesperado na análise")
-        return render_template(
-            "partials/error.html",
-            mensagem=_MSG_INESPERADO,
-        ), 500
+        return _formulario_com_erro(_MSG_INESPERADO), 500
     finally:
         cleanup_repo(tmp_dir)
+
+
+def _formulario_com_erro(mensagem: str) -> str:
+    """Volta ao formulário com o que a pessoa digitou, para corrigir e reenviar."""
+    return render_template("index.html", mensagem_erro=mensagem, valores=request.values)
 
 
 def _garantir_tempo(inicio: float) -> None:
