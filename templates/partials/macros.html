@@ -1,3 +1,6 @@
+{# Ícone do sprite local (Lucide). Sempre decorativo: o texto ao lado dá o sentido. #}
+{% macro icone(nome, classe="") %}<svg class="icone {{ classe }}" aria-hidden="true"><use href="{{ url_for('static', filename='img/icones.svg') }}#{{ nome }}"/></svg>{% endmacro %}
+
 {# Diário de commits: autores nas linhas, dias (ou semanas, meses, anos) nas colunas. #}
 {% macro classes_coluna(coluna) %}{% if coluna.is_weekend %} fds{% endif %}{% if coluna.deadline %} prazo{% endif %}{% endmacro %}
 
@@ -65,20 +68,20 @@
 <div class="titulo">
   <h1><a href="{{ report.repo_url }}" rel="noopener noreferrer" target="_blank">{{ nome }}</a></h1>
   <div class="acoes nao-imprimir">
-    <button type="button" class="botao" id="btn-copiar-link">Copiar link do relatório</button>
-    <button type="button" class="botao" id="btn-csv" data-tipo="{{ tipo }}" data-arquivo="{{ nome|replace('/', '-') }}">Baixar CSV</button>
-    <button type="button" class="botao" id="btn-imprimir">Imprimir ou salvar PDF</button>
+    <button type="button" class="botao" id="btn-copiar-link">{{ icone("link") }} <span>Copiar link</span></button>
+    <button type="button" class="botao" id="btn-csv" data-tipo="{{ tipo }}" data-arquivo="{{ nome|replace('/', '-') }}">{{ icone("download") }} Baixar CSV</button>
+    <button type="button" class="botao" id="btn-imprimir">{{ icone("printer") }} Imprimir ou PDF</button>
   </div>
 </div>
 {% endmacro %}
 
 {% macro busca() %}
 <label class="busca nao-imprimir">Buscar autor
-  <input type="search" id="busca-autor" autocomplete="off">
+  <span class="campo-icone">{{ icone("search") }}<input type="search" id="busca-autor" autocomplete="off"></span>
 </label>
 <p class="so-leitor" id="resultado-busca" aria-live="polite"></p>
 {% endmacro %}
 
 {% macro aviso_limite(limite) %}
-<p class="aviso">Este histórico passa de {{ limite|num }} commits. Só os {{ limite|num }} mais recentes foram analisados, então o começo do projeto pode estar faltando.</p>
+<p class="aviso">{{ icone("circle-alert") }}<span>Este histórico passa de {{ limite|num }} commits. Só os {{ limite|num }} mais recentes foram analisados, então o começo do projeto pode estar faltando.</span></p>
 {% endmacro %}

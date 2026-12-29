@@ -187,3 +187,16 @@ def test_get_une_emails_da_mesma_pessoa(client, tmp_path) -> None:
         html = client.get("/analisar?url=owner/repo").get_data(as_text=True)
     assert "2 commits de 1 autor," in html
     assert "2 e-mails unidos" in html
+
+
+def test_icones_usados_existem_no_sprite() -> None:
+    import re
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parent.parent
+    sprite = (raiz / "static/img/icones.svg").read_text(encoding="utf-8")
+    existentes = set(re.findall(r'<symbol id="([\w-]+)"', sprite))
+    paginas = "".join(p.read_text(encoding="utf-8") for p in (raiz / "templates").rglob("*.html"))
+    mapa = paginas.split("icones_atencao = {")[1].split("}")[0]
+    usados = set(re.findall(r'icone\("([\w-]+)"', paginas)) | set(re.findall(r': "([\w-]+)"', mapa))
+    assert usados and usados <= existentes

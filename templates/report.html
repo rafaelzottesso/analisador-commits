@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import diario, barras, linhas_alteradas, cabecalho, busca, aviso_limite %}
+{% from "partials/macros.html" import diario, barras, linhas_alteradas, cabecalho, busca, aviso_limite, icone %}
 {% set nome_repo = report.repo_url|replace("https://github.com/", "") %}
 {% block title %}{{ nome_repo }} — Analisador de Commits{% endblock %}
 {% block extra_head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -14,22 +14,39 @@
   <a href="#hotspots">Arquivos</a>
 </nav>
 {% endblock %}
+{% block faixa %}
+{% set s = report.summary %}
+<div class="faixa faixa-relatorio">
+  <div class="folha">
+    {{ cabecalho(report, "relatorio") }}
+    <p class="abertura">
+      {{ s.total_commits|num }} commit{{ '' if s.total_commits == 1 else 's' }} de {{ s.total_authors|num }} autor{{ '' if s.total_authors == 1 else 'es' }},
+      de {{ s.period_start.strftime("%d/%m/%Y") }} a {{ s.period_end.strftime("%d/%m/%Y") }}.
+      <span class="fraco">Gerado em {{ report.generated_at_sp.strftime("%d/%m/%Y às %H:%M (UTC-3)") }}.</span>
+    </p>
+    <h2 class="so-leitor">Resumo executivo</h2>
+    <dl class="resumo">
+      <div><dt>{{ icone("git-commit-horizontal") }} Commits diretos</dt><dd>{{ s.direct_commits|num }}</dd></div>
+      <div><dt>{{ icone("git-merge") }} Merges</dt><dd>{{ s.merge_commits|num }}</dd></div>
+      <div><dt>{{ icone("file-diff") }} Linhas alteradas</dt><dd>{{ linhas_alteradas(s.total_insertions, s.total_deletions) }}</dd></div>
+      <div><dt>{{ icone("circle-check") }} No padrão Conventional Commits, sem merges</dt><dd>{{ s.conventional_adherence_pct|num }}%</dd></div>
+      <div><dt>{{ icone("handshake") }} Commits com coautoria</dt><dd>{{ s.commits_with_coauthors|num }}</dd></div>
+      <div><dt>{{ icone("alarm-clock") }} Nas últimas {{ s.last_window_hours }}h do histórico</dt><dd>{{ s.last_window_pct|num }}%</dd></div>
+    </dl>
+  </div>
+</div>
+{% endblock %}
 {% block content %}
 {% set s = report.summary %}
 {% set unidades = {"dia": "naquele dia", "semana": "naquela semana", "mês": "naquele mês", "ano": "naquele ano"} %}
-{{ cabecalho(report, "relatorio") }}
-<p class="abertura">
-  {{ s.total_commits|num }} commit{{ '' if s.total_commits == 1 else 's' }} de {{ s.total_authors|num }} autor{{ '' if s.total_authors == 1 else 'es' }},
-  de {{ s.period_start.strftime("%d/%m/%Y") }} a {{ s.period_end.strftime("%d/%m/%Y") }}.
-  <span class="fraco">Gerado em {{ report.generated_at_sp.strftime("%d/%m/%Y às %H:%M (UTC-3)") }}.</span>
-</p>
+{% set icones_atencao = {"baixa_participacao": "user-minus", "mensagem_curta": "message-square-warning", "commit_enorme": "package", "mensagem_repetida": "copy", "concentracao_temporal": "calendar-clock", "corrida_final": "alarm-clock", "revert": "undo-2"} %}
 {% if filtered_until %}
-<p class="aviso"><strong>Análise congelada até {{ filtered_until.strftime("%d/%m/%Y") }}.</strong> Commits feitos depois das 23h59 desse dia ficaram de fora.</p>
+<p class="aviso">{{ icone("calendar-range") }}<span><strong>Análise congelada até {{ filtered_until.strftime("%d/%m/%Y") }}.</strong> Commits feitos depois das 23h59 desse dia ficaram de fora.</span></p>
 {% endif %}
 {% if s.analysis_limited %}{{ aviso_limite(s.max_commits_limit) }}{% endif %}
 
 <section id="diario-secao">
-  <h2>Diário de commits</h2>
+  <h2>{{ icone("calendar-days") }} Diário de commits</h2>
   <p>Cada número é a quantidade de commits do autor {{ unidades[report.commit_grid.unit] }}. Quanto mais forte a cor, mais commits.</p>
   {{ diario(report.commit_grid, "Commits por autor e " ~ report.commit_grid.unit) }}
   {% if report.commit_grid.hidden_authors %}
@@ -43,13 +60,13 @@
 </section>
 
 <section id="atencao">
-  <h2>Pontos de atenção</h2>
+  <h2>{{ icone("flag") }} Pontos de atenção</h2>
   {% if report.attention_flags %}
   <ul class="pontos">
     {% for flag in report.attention_flags %}
-    <li>{{ flag.message }}
+    <li>{{ icone(icones_atencao.get(flag.kind, "flag")) }}<div>{{ flag.message }}
       {% if flag.shas %}<span class="shas">Ver {% for sha in flag.shas %}<a href="{{ report.repo_url }}/commit/{{ sha }}" target="_blank" rel="noopener noreferrer"><code>{{ sha }}</code></a>{% if not loop.last %} {% endif %}{% endfor %}</span>{% endif %}
-    </li>
+    </div></li>
     {% endfor %}
   </ul>
   <p class="nota">São pistas para conversar com o grupo, não vereditos.</p>
@@ -58,20 +75,8 @@
   {% endif %}
 </section>
 
-<section id="resumo">
-  <h2>Resumo executivo</h2>
-  <dl class="resumo">
-    <div><dt>Commits diretos</dt><dd>{{ s.direct_commits|num }}</dd></div>
-    <div><dt>Merges</dt><dd>{{ s.merge_commits|num }}</dd></div>
-    <div><dt>Linhas alteradas</dt><dd>{{ linhas_alteradas(s.total_insertions, s.total_deletions) }}</dd></div>
-    <div><dt>No padrão Conventional Commits, sem contar merges</dt><dd>{{ s.conventional_adherence_pct|num }}%</dd></div>
-    <div><dt>Commits com coautoria</dt><dd>{{ s.commits_with_coauthors|num }}</dd></div>
-    <div><dt>Commits nas últimas {{ s.last_window_hours }}h do histórico</dt><dd>{{ s.last_window_pct|num }}%</dd></div>
-  </dl>
-</section>
-
 <section id="autores">
-  <div class="linha-titulo"><h2>Participação por autor</h2>{{ busca() }}</div>
+  <div class="linha-titulo"><h2>{{ icone("users") }} Participação por autor</h2>{{ busca() }}</div>
   <div class="rolagem rolagem-alta" tabindex="0" role="region" aria-label="Tabela de autores">
     <table class="tabela">
       <thead>
@@ -105,7 +110,7 @@
   {% set recente = report.recent_activity %}
   {% set ativos = recente.authors|selectattr("commits_long_window")|list %}
   {% set parados = recente.authors|rejectattr("commits_long_window")|list %}
-  <h2>Últimos {{ recente.long_window_days }} dias, até hoje</h2>
+  <h2>{{ icone("clock") }} Últimos {{ recente.long_window_days }} dias, até hoje</h2>
   {% if ativos %}
   <div class="rolagem" tabindex="0" role="region" aria-label="Atividade recente por autor">
     <table class="tabela">
@@ -139,7 +144,7 @@
 </section>
 
 <section id="mensagens">
-  <h2>Tipos de commit</h2>
+  <h2>{{ icone("tags") }} Tipos de commit</h2>
   <div class="duas">
     <div>
       {% set linhas = [] %}
@@ -164,17 +169,17 @@
 </section>
 
 <section id="ritmo">
-  <h2>Ritmo de trabalho</h2>
+  <h2>{{ icone("activity") }} Ritmo de trabalho</h2>
   <div class="duas">
     <div>
-      <h3>Tamanho dos commits</h3>
+      <h3>{{ icone("package") }} Tamanho dos commits</h3>
       {% set linhas = [] %}
       {% for b in report.commit_size_buckets %}{% set _ = linhas.append((b.label, b.count, "")) %}{% endfor %}
       {{ barras(linhas, "Linhas alteradas", "Commits") }}
       <p class="nota">Muitos commits grandes podem ser trabalho acumulado antes de commitar.</p>
     </div>
     <div>
-      <h3>Dia da semana e hora</h3>
+      <h3>{{ icone("clock") }} Dia da semana e hora</h3>
       <div class="rolagem" tabindex="0" role="region" aria-label="Commits por dia da semana e hora">
         <table class="diario diario-denso" id="grafico-heatmap">
           <thead><tr><th scope="col" class="nome">Dia</th>{% for h in range(24) %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
@@ -192,7 +197,7 @@
 </section>
 
 <section id="hotspots">
-  <h2>Arquivos</h2>
+  <h2>{{ icone("file-code") }} Arquivos</h2>
   <div class="duas">
     <div>
       <h3>Mais alterados</h3>

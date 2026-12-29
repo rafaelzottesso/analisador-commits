@@ -1,3 +1,4 @@
+{% from "partials/macros.html" import icone %}
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -21,16 +22,20 @@
         <span>Analisador de Commits</span>
       </a>
       {% block header_nav %}{% endblock %}
-      <button id="botao-tema" type="button" class="botao-texto">Tema escuro</button>
+      <button id="botao-tema" type="button" aria-label="Usar tema escuro">{{ icone("sun", "icone-sol") }}{{ icone("moon", "icone-lua") }}</button>
     </div>
   </header>
 
-  <main id="conteudo-principal" class="folha">
-    {% block content %}{% endblock %}
+  <main id="conteudo-principal">
+    {% block faixa %}{% endblock %}
+    <div class="folha corpo">
+      {% block content %}{% endblock %}
+    </div>
+    {% block fecho %}{% endblock %}
   </main>
 
   <footer class="rodape">
-    <div class="folha">Análise pontual, sem cadastro. O repositório é apagado do servidor assim que o relatório fica pronto.</div>
+    <div class="folha">{{ icone("trash-2") }} Análise pontual, sem cadastro. O repositório é apagado do servidor assim que o relatório fica pronto.</div>
   </footer>
   <script src="{{ url_for('static', filename='js/app.js', v=static_version) }}" defer></script>
 </body>

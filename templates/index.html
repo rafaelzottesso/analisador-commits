@@ -1,50 +1,62 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import diario %}
-{% block content %}
+{% from "partials/macros.html" import diario, barras, icone %}
 {% set valores = valores|default({}) %}
-<div class="inicio">
-  <div>
-    <h1>Veja a história por trás dos commits</h1>
-    <p class="abertura">Cole o endereço de um repositório <strong>público</strong> do GitHub e receba um diário de quem trabalhou, quando e em quê.</p>
-  </div>
-
-  <form id="form-analise" action="{{ url_for('analyzer.analisar') }}" method="get">
-    {% if mensagem_erro %}
-    <p class="erro" id="erro-form" role="alert"><strong>Não foi possível analisar.</strong> {{ mensagem_erro }}</p>
-    {% endif %}
-    <label for="url">Repositório no GitHub</label>
-    <div class="campo-url">
-      <input type="text" id="url" name="url" required autocomplete="url" inputmode="url" enterkeyhint="go" autocapitalize="none" spellcheck="false"
-        value="{{ valores.get('url', '') }}" placeholder="github.com/usuario/repositorio"
-        aria-describedby="url-ajuda{% if mensagem_erro %} erro-form{% endif %}">
-      <button id="botao-analisar" type="submit" class="botao botao-cheio">Analisar</button>
+{% block header_nav %}
+<nav id="nav-secoes" data-inicio aria-label="Seções da página">
+  <a href="#relatorio">O relatório</a>
+  <a href="#como-funciona">Como funciona</a>
+  <a href="#duvidas">Dúvidas</a>
+</nav>
+{% endblock %}
+{% block faixa %}
+<div class="faixa faixa-inicio">
+  <div class="folha inicio">
+    <div class="inicio-texto">
+      <h1>Veja a história por trás dos commits</h1>
+      <p class="abertura">Cole o endereço de um repositório público do GitHub e receba um diário de quem trabalhou, quando e em quê.</p>
     </div>
-    <p id="url-ajuda" class="ajuda">Também funciona só com <code>usuario/repositorio</code>.</p>
 
-    <details {% if valores.get('date_1') or valores.get('date_2') %}open{% endif %}>
-      <summary>Usar datas de entrega</summary>
-      <div class="datas">
-        <div>
-          <label for="date_1">Entrega 1</label>
-          <input type="date" id="date_1" name="date_1" value="{{ valores.get('date_1', '') }}" aria-describedby="date-ajuda">
+    <form id="form-analise" action="{{ url_for('analyzer.analisar') }}" method="get">
+      {% if mensagem_erro %}
+      <p class="erro" id="erro-form" role="alert">{{ icone("circle-alert") }}<span><strong>Não foi possível analisar.</strong> {{ mensagem_erro }}</span></p>
+      {% endif %}
+      <label for="url">Repositório no GitHub</label>
+      <div class="campo-url">
+        <div class="campo-icone">
+          {{ icone("folder-git-2") }}
+          <input type="text" id="url" name="url" required autocomplete="url" inputmode="url" enterkeyhint="go" autocapitalize="none" spellcheck="false"
+            value="{{ valores.get('url', '') }}" placeholder="github.com/usuario/repositorio"
+            aria-describedby="url-ajuda{% if mensagem_erro %} erro-form{% endif %}">
         </div>
-        <div>
-          <label for="date_2">Entrega 2 (opcional)</label>
-          <input type="date" id="date_2" name="date_2" value="{{ valores.get('date_2', '') }}" aria-describedby="date-ajuda">
-        </div>
+        <button id="botao-analisar" type="submit" class="botao botao-cheio">Analisar {{ icone("arrow-right") }}</button>
       </div>
-      <p id="date-ajuda" class="ajuda">Com uma data, o relatório considera só os commits até o prazo. Com duas, compara o trabalho antes e depois da primeira entrega.</p>
-    </details>
+      <p id="url-ajuda" class="ajuda">Também funciona só com <code>usuario/repositorio</code>.</p>
 
-    <p id="estado-carga" class="carregando" role="status" hidden>Analisando o repositório. Pode levar até um minuto.</p>
-  </form>
+      <details {% if valores.get('date_1') or valores.get('date_2') %}open{% endif %}>
+        <summary>{{ icone("calendar-range") }} Usar datas de entrega {{ icone("chevron-down", "seta") }}</summary>
+        <div class="datas">
+          <div>
+            <label for="date_1">Entrega 1</label>
+            <input type="date" id="date_1" name="date_1" value="{{ valores.get('date_1', '') }}" aria-describedby="date-ajuda">
+          </div>
+          <div>
+            <label for="date_2">Entrega 2 (opcional)</label>
+            <input type="date" id="date_2" name="date_2" value="{{ valores.get('date_2', '') }}" aria-describedby="date-ajuda">
+          </div>
+        </div>
+        <p id="date-ajuda" class="ajuda">Com uma data, o relatório considera só os commits até o prazo. Com duas, compara o trabalho antes e depois da primeira entrega.</p>
+      </details>
+
+      <p id="estado-carga" class="carregando" role="status" hidden>Analisando o repositório. Pode levar até um minuto.</p>
+    </form>
+  </div>
 </div>
-
-<section class="exemplo" aria-labelledby="titulo-exemplo">
-  <h2 id="titulo-exemplo">Como fica o relatório</h2>
-  <p>Exemplo com uma turma fictícia. Cada número é a quantidade de commits do aluno naquele dia; em vermelho, quem merece uma conversa.</p>
-  {% set colunas = [] %}
-  {% for d in range(1, 22) %}{% set _ = colunas.append({"label": d, "title": "%02d/06"|format(d), "is_weekend": d % 7 in (6, 0), "deadline": "Entrega" if d == 19 else none}) %}{% endfor %}
+{% endblock %}
+{% block content %}
+{# Turma fictícia: os números das seções abaixo saem todos desta mesma grade. #}
+{% set colunas = [] %}
+{% for d in range(1, 22) %}{% set _ = colunas.append({"label": d, "title": "%02d/06"|format(d), "is_weekend": d % 7 in (6, 0), "deadline": {10: "Entrega 1", 19: "Entrega 2"}.get(d)}) %}{% endfor %}
+<div class="vitrine">
   {{ diario({
     "groups": [{"label": "junho", "span": 21}], "columns": colunas, "max_cell": 9,
     "rows": [
@@ -53,5 +65,78 @@
       {"author_name": "Carla Dias", "cells": [0,0,1,0,0,0,0,2,0,0,1,0,0,0,1,0,0,4,9,0,0], "low_participation": false, "email_count": 1},
       {"author_name": "Diego Reis", "cells": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0], "low_participation": true, "email_count": 1}
     ]}, "Exemplo de diário de commits", numeros=false) }}
+  <p class="nota">Exemplo com uma turma fictícia. Cada número é a quantidade de commits do aluno naquele dia, e as linhas vermelhas são os prazos das entregas.</p>
+</div>
+
+<section id="relatorio" class="apresentacao">
+  <h2 class="chamada" data-surge>O que o histórico conta sobre o grupo</h2>
+
+  <div class="quadro">
+    <div class="quadro-texto" data-surge>
+      <h3>{{ icone("users") }} Quem participou, e quanto</h3>
+      <p>Commits, linhas e coautoria de cada aluno, lado a lado. <span class="junto">E-mails</span> diferentes assinados com o mesmo nome completo contam como uma pessoa só.</p>
+    </div>
+    <div class="quadro-cena">{{ barras([("Carla Dias", 18, "34%"), ("Ana Souza", 17, "32%"), ("Bruno Lima", 16, "30%"), ("Diego Reis", 2, "4%")], "Autor", "Commits") }}</div>
+  </div>
+
+  <div class="quadro quadro-invertido">
+    <div class="quadro-texto" data-surge>
+      <h3>{{ icone("messages-square") }} O que vale uma conversa</h3>
+      <p>O relatório separa participação baixa, trabalho concentrado na véspera, commits enormes e mensagens repetidas. São pistas para o professor investigar, não notas automáticas.</p>
+    </div>
+    <div class="quadro-cena">
+      <ul class="pontos">
+        <li>{{ icone("user-minus") }}<div>Diego Reis fez 2 dos 53 commits (3,8%), menos da metade do que caberia a cada autor.</div></li>
+        <li>{{ icone("alarm-clock") }}<div>14 commits (26,4%) saíram no dia da Entrega 2.</div></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="quadro">
+    <div class="quadro-texto" data-surge>
+      <h3>{{ icone("git-compare-arrows") }} O que mudou entre as entregas</h3>
+      <p>Informe duas datas e compare as fases do projeto: quem acelerou, quem parou e quem só apareceu no fim.</p>
+    </div>
+    <div class="quadro-cena">
+      <div class="rolagem">
+        <table class="tabela">
+          <thead><tr><th scope="col">Commits</th><th scope="col" class="num">Fase 1</th><th scope="col" class="num">Fase 2</th><th scope="col">Evolução</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Ana Souza</th><td class="num">7</td><td class="num">10</td><td>Aumentou ritmo</td></tr>
+            <tr><th scope="row">Bruno Lima</th><td class="num">6</td><td class="num">10</td><td>Aumentou ritmo</td></tr>
+            <tr><th scope="row">Carla Dias</th><td class="num">3</td><td class="num">15</td><td>Aumentou ritmo</td></tr>
+            <tr class="alerta"><th scope="row">Diego Reis</th><td class="num">0</td><td class="num">2</td><td>Iniciou na Fase 2 <span class="selo">na véspera</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </section>
+
+<section id="como-funciona">
+  <h2 class="chamada" data-surge>Do link ao diário em até um minuto</h2>
+  <ol class="passos">
+    <li data-surge>{{ icone("clipboard-paste") }}<h3>Cole o endereço</h3><p>Serve qualquer repositório público do GitHub. Não precisa de conta nem de instalar nada.</p></li>
+    <li data-surge>{{ icone("activity") }}<h3>O histórico é lido</h3><p>O servidor copia o repositório, lê os commits e apaga a cópia assim que o relatório fica pronto.</p></li>
+    <li data-surge>{{ icone("message-square-text") }}<h3>Converse com o grupo</h3><p>Copie o link do relatório, baixe os números em CSV ou imprima para levar à aula.</p></li>
+  </ol>
+</section>
+
+<section id="duvidas" class="duvidas">
+  <h2 class="chamada" data-surge>Dúvidas comuns</h2>
+  <div>
+    <details name="duvida"><summary>Funciona com repositório privado? {{ icone("chevron-down", "seta") }}</summary><p>Não. Só repositórios públicos do GitHub, porque a ferramenta não pede login nem senha.</p></details>
+    <details name="duvida"><summary>Existe limite de tamanho? {{ icone("chevron-down", "seta") }}</summary><p>Sim: repositórios de até 200 MB. Quando o histórico passa de 5.000 commits, só os mais recentes entram, e o relatório avisa.</p></details>
+    <details name="duvida"><summary>O relatório fica guardado? {{ icone("chevron-down", "seta") }}</summary><p>Não. O link refaz a análise a cada abertura, então mostra sempre a situação atual do repositório.</p></details>
+    <details name="duvida"><summary>Poucos commits significam pouco trabalho? {{ icone("chevron-down", "seta") }}</summary><p>Nem sempre. O aluno pode ter programado em dupla ou commitado pelo computador de um colega. Use os números para abrir a conversa.</p></details>
+  </div>
+</section>
+{% endblock %}
+{% block fecho %}
+<div class="faixa faixa-fecho">
+  <div class="folha">
+    <h2 class="chamada">Qual grupo você vai ler primeiro?</h2>
+    <a class="botao botao-cheio" href="#url" data-foco="url">Analisar um repositório {{ icone("arrow-up") }}</a>
+  </div>
+</div>
 {% endblock %}

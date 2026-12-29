@@ -28,6 +28,40 @@
     });
   }
 
+  // Cada bloco surge uma vez, quando entra na tela (mesma ideia do AOS, sem dependência).
+  function initMovimento() {
+    if (!document.documentElement.classList.contains("anima")) return;
+    document.querySelectorAll(".diario tr").forEach((linha) => {
+      [...linha.cells].forEach((celula, coluna) => {
+        if (/\bn[1-4]\b/.test(celula.className)) celula.style.setProperty("--ordem", coluna);
+      });
+    });
+    document.querySelectorAll(".barras tbody, .pontos, .passos").forEach((lista) => {
+      [...lista.children].forEach((item, i) => item.style.setProperty("--ordem", Math.min(i, 12)));
+    });
+    const observador = new IntersectionObserver(
+      (entradas) =>
+        entradas.forEach(({ isIntersecting, boundingClientRect, target }) => {
+          // O que ficou acima da tela (âncora, recarga no meio) também conta como visto.
+          if (!isIntersecting && boundingClientRect.top > 0) return;
+          target.classList.add("visto");
+          observador.unobserve(target);
+        }),
+      { rootMargin: "0px 0px -12% 0px" }
+    );
+    document
+      .querySelectorAll("[data-surge], .corpo > section > h2, .diario, .barras, .pontos")
+      .forEach((alvo) => observador.observe(alvo));
+  }
+
+  function initAtalhoFormulario() {
+    document.querySelector("[data-foco]")?.addEventListener("click", (evento) => {
+      evento.preventDefault();
+      window.scrollTo({ top: 0 });
+      porId(evento.currentTarget.dataset.foco).focus({ preventScroll: true });
+    });
+  }
+
   function initNavegacao() {
     const nav = porId("nav-secoes");
     if (!nav) return;
@@ -39,11 +73,12 @@
     const atualizar = () => {
       const noFim = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
       const visiveis = pares.filter(([, secao]) => secao.getBoundingClientRect().top <= 140);
-      const [link] = noFim ? pares.at(-1) : visiveis.at(-1) || pares[0];
+      const [link] = noFim ? pares.at(-1) : visiveis.at(-1) || (nav.dataset.inicio === undefined ? pares[0] : [null]);
       if (link === atual) return;
       atual?.removeAttribute("aria-current");
-      link.setAttribute("aria-current", "location");
       atual = link;
+      if (!link) return;
+      link.setAttribute("aria-current", "location");
       nav.scrollLeft = link.offsetLeft - nav.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2;
     };
     window.addEventListener("scroll", () => requestAnimationFrame(atualizar), { passive: true });
@@ -123,19 +158,22 @@
       copiar.hidden = true;
       return;
     }
-    const rotulo = copiar.textContent;
+    const texto = copiar.querySelector("span");
+    const rotulo = texto.textContent;
     copiar.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(location.origin + location.pathname + location.search);
-        copiar.textContent = "Link copiado";
+        texto.textContent = "Link copiado";
       } catch {
-        copiar.textContent = "Copie pela barra de endereço";
+        texto.textContent = "Copie pela barra de endereço";
       }
-      setTimeout(() => (copiar.textContent = rotulo), 2500);
+      setTimeout(() => (texto.textContent = rotulo), 2500);
     });
   }
 
   initFormulario();
+  initMovimento();
+  initAtalhoFormulario();
   initNavegacao();
   initBusca();
   initCsv();

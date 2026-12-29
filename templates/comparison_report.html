@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import diario, linhas_alteradas, cabecalho, busca, aviso_limite %}
+{% from "partials/macros.html" import diario, linhas_alteradas, cabecalho, busca, aviso_limite, icone %}
 {% set nome_repo = report.repo_url|replace("https://github.com/", "") %}
 {% block title %}{{ nome_repo }}: comparativo — Analisador de Commits{% endblock %}
 {% block extra_head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -13,26 +13,32 @@
 </nav>
 {% endblock %}
 {% macro variacao(n, sufixo="") %}{% if n > 0 %}+{{ n|num }}{{ sufixo }}{% elif n < 0 %}−{{ (n|abs)|num }}{{ sufixo }}{% else %}igual{% endif %}{% endmacro %}
+{% block faixa %}
+<div class="faixa faixa-relatorio">
+  <div class="folha">
+    {{ cabecalho(report, "comparativo") }}
+    <p class="abertura">Relatório comparativo de fases.
+      Fase 1: até {{ report.date_1.strftime("%d/%m/%Y") }}. Fase 2: até {{ report.date_2.strftime("%d/%m/%Y") }}.
+      <span class="fraco">Gerado em {{ report.generated_at_sp.strftime("%d/%m/%Y às %H:%M (UTC-3)") }}.</span>
+    </p>
+  </div>
+</div>
+{% endblock %}
 {% block content %}
 {% set p1 = report.phase_1 %}{% set p2 = report.phase_2 %}
-{{ cabecalho(report, "comparativo") }}
-<p class="abertura">Relatório comparativo de fases.
-  Fase 1: até {{ report.date_1.strftime("%d/%m/%Y") }}. Fase 2: até {{ report.date_2.strftime("%d/%m/%Y") }}.
-  <span class="fraco">Gerado em {{ report.generated_at_sp.strftime("%d/%m/%Y às %H:%M (UTC-3)") }}.</span>
-</p>
 {% if report.analysis_limited %}{{ aviso_limite(report.max_commits_limit) }}{% endif %}
 
 <section id="diario-secao">
-  <h2>Diário de commits</h2>
+  <h2>{{ icone("calendar-days") }} Diário de commits</h2>
   <p>Commits de cada autor por {{ report.commit_grid.unit }}. As colunas com borda vermelha são os prazos das entregas.</p>
   {{ diario(report.commit_grid, "Commits por autor e " ~ report.commit_grid.unit) }}
   <p class="nota">Inclui commits feitos depois da Entrega 2.{% if report.commit_grid.hidden_authors %} Aparecem os {{ report.commit_grid.rows|length }} autores com mais commits; a linha “Todos” inclui os outros {{ report.commit_grid.hidden_authors|num }}.{% endif %}</p>
 </section>
 
 <section id="atencao">
-  <h2>Pontos de atenção</h2>
+  <h2>{{ icone("flag") }} Pontos de atenção</h2>
   {% if report.insights %}
-  <ul class="pontos">{% for insight in report.insights %}<li>{{ insight }}</li>{% endfor %}</ul>
+  <ul class="pontos">{% for insight in report.insights %}<li>{{ icone("flag") }}<div>{{ insight }}</div></li>{% endfor %}</ul>
   <p class="nota">São pistas para conversar com o grupo, não vereditos.</p>
   {% else %}
   <p>Nada fora do comum foi encontrado neste comparativo.</p>
@@ -40,7 +46,7 @@
 </section>
 
 <section id="resumo">
-  <h2>Resumo executivo</h2>
+  <h2>{{ icone("git-compare-arrows") }} Resumo executivo</h2>
   <div class="rolagem" tabindex="0" role="region" aria-label="Resumo das duas fases">
     <table class="tabela tabela-fases">
       <thead><tr><th scope="col">Medida</th><th scope="col" class="num">Fase 1</th><th scope="col" class="num">Fase 2</th><th scope="col" class="num">Variação</th></tr></thead>
@@ -57,7 +63,7 @@
 </section>
 
 <section id="autores">
-  <div class="linha-titulo"><h2>Participação por autor</h2>{{ busca() }}</div>
+  <div class="linha-titulo"><h2>{{ icone("users") }} Participação por autor</h2>{{ busca() }}</div>
   <div class="rolagem rolagem-alta" tabindex="0" role="region" aria-label="Tabela comparativa de autores">
     <table class="tabela">
       <thead><tr><th scope="col">Autor</th><th scope="col" class="num">Fase 1</th><th scope="col" class="num">Fase 2</th><th scope="col" class="num">Variação</th><th scope="col" class="num">Linhas F1</th><th scope="col" class="num">Linhas F2</th><th scope="col" class="num">Coautor F1 e F2</th><th scope="col">Evolução</th></tr></thead>
@@ -81,7 +87,7 @@
 </section>
 
 <section id="mensagens">
-  <h2>Tipos de commit</h2>
+  <h2>{{ icone("tags") }} Tipos de commit</h2>
   <div class="rolagem" tabindex="0" role="region" aria-label="Tipos de commit por fase">
     <table class="tabela tabela-fases">
       <thead><tr><th scope="col">Tipo</th><th scope="col" class="num">Fase 1</th><th scope="col" class="num">Fase 2</th></tr></thead>

@@ -78,6 +78,9 @@ A aplicação **não tem banco de dados, nem sistema de autenticação, nem sess
 - O diário de commits (autores nas linhas, dias nas colunas) é o elemento central. Projetos longos agrupam por semana, mês ou ano.
 - As cores ficam nas variáveis do topo de `static/css/app.css`: papel pautado verde e tinta azul no tema claro, lousa no escuro.
 - **Vermelho só para o que pede a atenção do professor** (e para erros e prazos). Nunca como decoração.
+- Faixas de lousa (topo, abertura e fecho) usam giz claro; o amarelo fica só na ação principal e no progresso da leitura.
+- Ícones: macro `icone(nome)`, com o sprite local `static/img/icones.svg` (Lucide). Ícone é decorativo e sempre acompanha texto ou `aria-label`.
+- Movimento: `initMovimento` em `app.js` marca `.visto` quando o bloco entra na tela. Sem JavaScript, com movimento reduzido ou na impressão, tudo aparece direto.
 - Fonte Archivo, servida de `static/fonts/`. Não adicionar CDNs.
 - Toda informação dada por cor também aparece em texto ou número.
 
